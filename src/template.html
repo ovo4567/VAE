@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Variational Autoencoders — An Interactive Visual Guide</title>
+  <meta name="description" content="An interactive scientific visual guide to Variational Autoencoders: probabilistic encoders, 2D latent manifolds, the reparameterization trick, ELBO optimization, and beta-VAE dynamics.">
+  <link rel="icon" href="data:,">
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <link rel="stylesheet" href="./src/styles.css" data-inline>
+</head>
+<body>
+  <div class="site-topbar">
+    <div class="essay-container site-topbar-inner">
+      <nav aria-label="Chapters" class="nav-strip overflow-x-auto whitespace-nowrap">
+        <a href="#ch-architecture" class="nav-link is-active" data-nav-target="ch-architecture" aria-current="location">1. Architecture</a>
+        <a href="#ch-latent" class="nav-link" data-nav-target="ch-latent">2. Latent Manifold</a>
+        <a href="#ch-reparam" class="nav-link" data-nav-target="ch-reparam">3. Reparameterization</a>
+        <a href="#ch-elbo" class="nav-link" data-nav-target="ch-elbo">4. ELBO &amp; &beta;-VAE</a>
+        <a href="#ch-quiz" class="nav-link" data-nav-target="ch-quiz">5. Quiz</a>
+      </nav>
+      <button type="button" id="nav-reset-btn" class="nav-reset-btn" title="Reset all interactive demonstrations to default state">Reset All</button>
+    </div>
+    <div class="reading-progress-track" aria-hidden="true">
+      <div id="reading-progress" class="reading-progress-fill"></div>
+    </div>
+  </div>
+
+  <header class="essay-container essay-header">
+    <p class="essay-kicker">Interactive Visual Guide &middot; Deep Generative Models</p>
+    <h1 class="essay-title">How Variational Autoencoders Learn Smooth Latent Spaces</h1>
+    <p class="essay-lead">
+      A plain autoencoder compresses examples into isolated points, leaving unmapped dead zones that shatter when sampled. By encoding each input as a smooth Gaussian distribution regularized toward a shared prior, a Variational Autoencoder shapes a continuous latent manifold you can sample, interpolate, and differentiate.
+    </p>
+    <div class="essay-meta">
+      <span>5 Interactive Chapters</span>
+      <span>2D Shape Latent Laboratory</span>
+      <span>Live Gradient &amp; ELBO Simulators</span>
+    </div>
+    <details id="notation-glossary" class="glossary-box">
+      <summary>Symbol &amp; Notation Cheat Sheet</summary>
+      <p class="glossary-intro">
+        Open this reference anytime while reading. Every mathematical symbol below maps to a live visual element in the diagrams.
+      </p>
+      <dl class="glossary-grid">
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">x</span></dt>
+          <dd class="glossary-def"><strong>Input shape:</strong> the original example fed into the network (Circle, Star, Diamond, Trefoil, or Squircle).</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">x&#x0302;</span></dt>
+          <dd class="glossary-def"><strong>Reconstruction:</strong> the decoder&rsquo;s rebuilt version of <span class="math-inline">x</span> after passing through the bottleneck.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">z</span></dt>
+          <dd class="glossary-def"><strong>Latent code:</strong> a compact 2D coordinate <span class="math-inline">(z<sub>1</sub>, z<sub>2</sub>)</span> locating a shape on the model&rsquo;s learned map.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">q<sub>&phi;</sub>(z&thinsp;|&thinsp;x)</span></dt>
+          <dd class="glossary-def"><strong>Probabilistic encoder (posterior):</strong> a network with weights <span class="math-inline">&phi;</span> that turns input <span class="math-inline">x</span> into a bell curve of likely <span class="math-inline">z</span> values.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">p<sub>&theta;</sub>(x&thinsp;|&thinsp;z)</span></dt>
+          <dd class="glossary-def"><strong>Decoder:</strong> a network with weights <span class="math-inline">&theta;</span> that turns any latent coordinate <span class="math-inline">z</span> back into a shape <span class="math-inline">x&#x0302;</span>.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">p(z) = <span class="math-sym">N</span>(0, I)</span></dt>
+          <dd class="glossary-def"><strong>Standard normal prior:</strong> a centered bell curve (mean 0, spread 1 in every axis) that gently anchors codes near the origin.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">&mu;, &sigma;, log&thinsp;&sigma;<sup>2</sup></span></dt>
+          <dd class="glossary-def"><strong>Mean &amp; spread:</strong> <span class="math-inline">&mu;</span> sets the cloud center and <span class="math-inline">&sigma;</span> sets its width. Encoders output <span class="math-inline">log&thinsp;&sigma;<sup>2</sup></span> so variance stays strictly positive.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">&varepsilon;</span> and <span class="math-inline">&odot;</span></dt>
+          <dd class="glossary-def"><strong>Noise &amp; element-wise multiply:</strong> <span class="math-inline">&varepsilon; ~ <span class="math-sym">N</span>(0, I)</span> is parameter-free noise, and <span class="math-inline">&odot;</span> multiplies matching coordinates in <span class="math-inline">z = &mu; + &sigma; &odot; &varepsilon;</span>.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">D<sub>KL</sub>(q &parallel; p)</span></dt>
+          <dd class="glossary-def"><strong>KL divergence:</strong> a non-negative score (in nats) measuring how far the encoder cloud <span class="math-inline">q</span> strays from prior <span class="math-inline">p</span>; it hits 0 only when <span class="math-inline">&mu; = 0</span> and <span class="math-inline">&sigma; = 1</span>.</dd>
+        </div>
+        <div class="glossary-item">
+          <dt class="glossary-term"><span class="math-inline">&beta;</span></dt>
+          <dd class="glossary-def"><strong>KL weight (<span class="math-inline">&beta;</span>-VAE):</strong> tunes the tug-of-war&mdash;low <span class="math-inline">&beta;</span> favors sharp memorization, <span class="math-inline">&beta; &approx; 1</span> stays balanced, and high <span class="math-inline">&beta;</span> triggers blurry collapse.</dd>
+        </div>
+      </dl>
+    </details>
+  </header>
+
+  <main class="essay-container">
+    <section id="ch-architecture" class="essay-section" aria-labelledby="heading-architecture">
+      <div class="essay-prose">
+        <p class="essay-kicker">Chapter 01</p>
+        <h2 id="heading-architecture" class="section-heading">From Compression to Probabilistic Generation</h2>
+        <p>
+          In a standard autoencoder, a deterministic encoder compresses an input shape <span class="math-inline">x</span> into a single fixed point <span class="math-inline">z</span>, and a decoder reconstructs <span class="math-inline">x&#x0302;</span> from that coordinate alone. A Variational Autoencoder (VAE) replaces that brittle bottleneck with a probabilistic encoder <span class="math-inline">q<sub>&phi;</sub>(z&thinsp;|&thinsp;x)</span> (the <em>posterior</em>) that outputs two parameter vectors instead: a mean <span class="math-inline">&mu; = (&mu;<sub>1</sub>, &mu;<sub>2</sub>)</span> locating the cloud&rsquo;s center, and a log-variance <span class="math-inline">log&thinsp;&sigma;<sup>2</sup></span> (from which standard deviation <span class="math-inline">&sigma;</span> is always positive) controlling its spread.
+        </p>
+        <p>
+          During each forward pass, we draw standard Gaussian noise <span class="math-inline">&varepsilon; ~ <span class="math-sym">N</span>(0, I)</span>, combine it coordinate by coordinate via <span class="math-inline">z = &mu; + &sigma; &odot; &varepsilon;</span>, and pass that sample to the decoder <span class="math-inline">p<sub>&theta;</sub>(x&thinsp;|&thinsp;z)</span>. Because the decoder must reliably rebuild <span class="math-inline">x</span> from an entire cloud of nearby <span class="math-inline">z</span> values rather than a lone point, small steps in latent space naturally produce small, coherent changes in the generated shape.
+        </p>
+        <div class="try-callout">
+          <strong>Try this:</strong> Select different canonical shapes above the pipeline, toggle between <em>VAE (Probabilistic)</em> and <em>Plain AE (Deterministic)</em>, click <em>Sample Again (New &varepsilon;)</em> in VAE mode to inject fresh noise, switch <em>Output: Vector / 8&times;8 Grid</em>, or click any diagram node to inspect its mathematical role and live values.
+        </div>
+      </div>
+      <div id="mount-architecture" class="interactive-stage"></div>
+    </section>
+
+    <section id="ch-latent" class="essay-section" aria-labelledby="heading-latent">
+      <div class="essay-prose">
+        <p class="essay-kicker">Chapter 02</p>
+        <h2 id="heading-latent" class="section-heading">Inside the 2D Latent Manifold (Why Plain Autoencoders Break)</h2>
+        <p>
+          Encoding shapes as fuzzy clouds hints at a deeper payoff&mdash;so what happens across the entire 2D map? A plain autoencoder fails as a generative model because reconstruction loss alone gives it no reason to organize the space between training examples. It pushes shapes into tight, isolated coordinates, leaving vast unmapped &ldquo;dead zones&rdquo; where the decoder has never seen a training code; sample inside one and the output fractures into geometric noise.
+        </p>
+        <p>
+          A VAE fills those gaps by encouraging every encoded cloud (posterior <span class="math-inline">q<sub>&phi;</sub>(z&thinsp;|&thinsp;x)</span>) to keep positive spread and gather near the standard normal prior <span class="math-inline">p(z) = <span class="math-sym">N</span>(0, I)</span>. Neighboring Gaussians gently overlap around the origin, forming a continuous 2D manifold where random prior samples remain valid and moving along a straight line between two codes produces a smooth geometric morph.
+        </p>
+        <div class="try-callout">
+          <strong>Try this:</strong> Drag the latent cursor across the 2D plane, click <em>Sample Prior z ~ N(0, I)</em> under both <em>VAE (Continuous)</em> and <em>Plain AE (Holes)</em> to expose dead zones, or scrub and animate the <em>Latent Interpolation</em> strip between any two shapes.
+        </div>
+      </div>
+      <div id="mount-latent" class="interactive-stage"></div>
+    </section>
+
+    <section id="ch-reparam" class="essay-section" aria-labelledby="heading-reparam">
+      <div class="essay-prose">
+        <p class="essay-kicker">Chapter 03</p>
+        <h2 id="heading-reparam" class="section-heading">The Reparameterization Trick: Backpropagating Through Randomness</h2>
+        <p>
+          Once you see how helpful a smooth latent map is, a natural training puzzle arises: how do you teach the encoder via gradient descent when a random draw sits right inside the network? With a direct stochastic node <span class="math-inline">z ~ <span class="math-sym">N</span>(&mu;, &sigma;<sup>2</sup>)</span>, backpropagation stops at the sampling step because <span class="math-inline">&part;z/&part;&mu;</span> and <span class="math-inline">&part;z/&part;&sigma;</span> are undefined, stranding the encoder weights <span class="math-inline">&phi;</span> without learning signals.
+        </p>
+        <p>
+          Kingma and Welling&rsquo;s reparameterization trick sidesteps that wall with a simple rewrite: pull the randomness outside the parameter path by drawing <span class="math-inline">&varepsilon; ~ <span class="math-sym">N</span>(0, 1)</span> from a fixed, parameter-free source, then compute <span class="math-inline">z = &mu; + &sigma; &odot; &varepsilon;</span> deterministically (in the 1D slice below, <span class="math-inline">&odot;</span> reduces to ordinary multiplication). Now the node is plain addition and scaling, giving exact pathwise derivatives <span class="math-inline">&part;z/&part;&mu; = 1</span> and <span class="math-inline">&part;z/&part;&sigma; = &varepsilon;</span> that carry reconstruction and KL gradients straight back into the encoder.
+        </p>
+        <div class="try-callout">
+          <strong>Try this:</strong> Switch between <em>Naive Stochastic Node</em> and <em>Reparameterization Trick</em>, click <em>Run Backprop (Gradients)</em> to compare the blocked barrier against live gradient flow, and scrub <span class="math-inline">&mu;</span>, <span class="math-inline">&sigma;</span>, and <span class="math-inline">&varepsilon;</span> while watching the 1D density curves and chain-rule breakdown update.
+        </div>
+      </div>
+      <div id="mount-reparam" class="interactive-stage"></div>
+    </section>
+
+    <section id="ch-elbo" class="essay-section" aria-labelledby="heading-elbo">
+      <div class="essay-prose">
+        <p class="essay-kicker">Chapter 04</p>
+        <h2 id="heading-elbo" class="section-heading">The ELBO Tug-of-War, &beta;-VAE &amp; Training Dynamics</h2>
+        <p>
+          Now that gradients can flow cleanly into <span class="math-inline">&mu;</span> and <span class="math-inline">&sigma;</span>, the training objective decides where to pull them. A VAE maximizes the Evidence Lower Bound (ELBO)&mdash;equivalently minimizing the negative ELBO, written below as a two-part loss whose terms tug in opposite directions. Reconstruction error demands crisp outputs, pushing clusters apart with tiny spreads <span class="math-inline">&sigma; &rarr; 0</span>; the Kullback&ndash;Leibler (KL) penalty <span class="math-inline">&beta; &middot; D<sub>KL</sub>(q<sub>&phi;</sub>(z&thinsp;|&thinsp;x) &parallel; p(z))</span> pulls every cloud back toward <span class="math-inline"><span class="math-sym">N</span>(0, I)</span> so the manifold stays connected.
+        </p>
+        <div class="math-block" role="math" aria-label="Beta-VAE objective equation: L sub beta-VAE equals Reconstruction Error of x and x-hat plus beta times KL divergence between N of mu, sigma squared and N of 0, 1">
+          <span class="math-sym">L</span><sub>&beta;-VAE</sub> = Reconstruction Error(x, x&#x0302;) + &beta; &middot; D<sub>KL</sub>(<span class="math-sym">N</span>(&mu;, &sigma;<sup>2</sup>) &parallel; <span class="math-sym">N</span>(0, 1))
+        </div>
+        <p>
+          Scaling the KL term by <span class="math-inline">&beta;</span> (the <span class="math-inline">&beta;</span>-VAE formulation) exposes two failure modes at the extremes. When <span class="math-inline">&beta; &approx; 0</span>, the model memorizes inputs into sparse spikes just like a plain autoencoder. When <span class="math-inline">&beta;</span> grows too large (such as <span class="math-inline">&beta; = 4</span>), <em>posterior collapse</em> takes over: the encoder ignores <span class="math-inline">x</span> by driving <span class="math-inline">&mu; &rarr; 0</span> and <span class="math-inline">&sigma; &rarr; 1</span> so KL drops to zero, forcing the decoder to output an uninformative average blob.
+        </p>
+        <div class="try-callout">
+          <strong>Try this:</strong> Drag the <span class="math-inline">&mu;</span> and <span class="math-inline">&sigma;</span> handles directly on the 1D Gaussian curve, watch the closed-form KL formula hit 0 when <span class="math-inline">&mu; = 0</span> and <span class="math-inline">&sigma; = 1</span>, switch shapes and try the <span class="math-inline">&beta; = 0</span>, <span class="math-inline">&beta; = 1</span>, and <span class="math-inline">&beta; = 4</span> presets, then play the 100-epoch training simulator below.
+        </div>
+      </div>
+      <div id="mount-elbo" class="interactive-stage"></div>
+    </section>
+
+    <section id="ch-quiz" class="essay-section" aria-labelledby="heading-quiz">
+      <div class="essay-prose">
+        <p class="essay-kicker">Chapter 05</p>
+        <h2 id="heading-quiz" class="section-heading">Check Your Intuition</h2>
+        <p>
+          Wrap up by testing your grasp of latent manifold continuity, pathwise reparameterization gradients, <span class="math-inline">&beta;</span>-VAE trade-offs, and exact Gaussian KL divergence. Reopen the <em>Symbol &amp; Notation Cheat Sheet</em> at the top anytime you want a quick refresher.
+        </p>
+      </div>
+      <div id="mount-quiz" class="interactive-stage"></div>
+    </section>
+  </main>
+
+  <footer class="essay-container essay-footer">
+    Variational Autoencoders Interactive Visual Guide &mdash; deterministic 2D shape synthesis, analytical KL divergence, and pathwise reparameterization built with pure SVG and vanilla JavaScript.
+  </footer>
+
+  <script src="./src/vae-math.js" data-inline></script>
+  <script src="./src/svg-pipeline.js" data-inline></script>
+  <script src="./src/svg-latent-elbo.js" data-inline></script>
+  <script src="./src/shell.js" data-inline></script>
+</body>
+</html>
